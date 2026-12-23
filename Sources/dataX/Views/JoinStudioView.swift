@@ -56,9 +56,16 @@ public struct JoinStudioView: View {
     @State private var activeKind: VisualJoinKind = .inner
     @State private var chain: [JoinChainStep] = []
     @State private var selectedColumns: Set<String> = []
-    @State private var orderByCol: String = ""
-    @State private var orderAsc: Bool = true
+
+    // Advanced SQL Clauses in JOIN Studio
+    @State private var aggregates: [AggregateExpression] = []
+    @State private var whereFilters: [CRUDFilter] = []
+    @State private var groupByColumns: [String] = []
+    @State private var groupByPickerSelection: String = ""
+    @State private var havingConditions: [HavingCondition] = []
+    @State private var orderByRules: [OrderByRule] = []
     @State private var resultLimit: Int = 200
+    @State private var resultOffset: Int = 0
 
     @State private var joinResult: QueryResult = .empty
     @State private var statusText: String?
@@ -73,10 +80,38 @@ public struct JoinStudioView: View {
         return names.compactMap { n in appState.tables.first(where: { $0.name == n }) }
     }
 
-    private var allColumns: [String] {
+    private var allColumnsWithTypes: [(key: String, type: String)] {
         participatingTables.flatMap { tbl in
-            tbl.columns.map { "\(tbl.name).\($0.name)" }
+            tbl.columns.map { (key: "\(tbl.name).\($0.name)", type: $0.type) }
         }
+    }
+
+    private var allColumns: [String] {
+        allColumnsWithTypes.map(\.key)
+    }
+
+    private var defaultNumericColumn: String {
+        if let num = allColumnsWithTypes.first(where: {
+            let t = $0.type.uppercased()
+            return (t.contains("REAL") || t.contains("FLOAT") || t.contains("DOUBLE") || t.contains("INT") || t.contains("NUM"))
+                && !$0.key.hasSuffix(".id")
+        }) {
+            return num.key
+        }
+        return allColumns.first ?? ""
+    }
+
+    private var orderByOptions: [String] {
+        var opts = allColumns
+        for agg in aggregates {
+            let alias = agg.alias.trimmingCharacters(in: .whitespaces)
+            if !alias.isEmpty {
+                opts.append(alias)
+            } else {
+                opts.append(agg.function.sqlExpression(column: quoteRef(agg.column)))
+            }
+        }
+        return opts
     }
 
     public var body: some View {
@@ -96,24 +131,17 @@ public struct JoinStudioView: View {
                 VSplitView {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            // 1. Visual Venn Diagram Join Type Selector
                             vennSelectorSection
-
-                            // 2. Base Table + FK Quick Suggestions + Join Chain
                             joinChainSection
-
-                            // 3. Column Picker + Order/Limit
-                            columnsAndOptionsSection
-
-                            // 4. Live SQL Preview
+                            columnsAndAggregatesSection
+                            whereGroupHavingOrderSection
                             sqlPreviewSection
                         }
                         .padding(16)
                     }
                     .background(DataXTheme.bgDeep)
-                    .frame(minHeight: 280, idealHeight: 420)
+                    .frame(minHeight: 280, idealHeight: 440)
 
-                    // 5. Results Grid
                     resultsSection
                         .frame(minHeight: 190)
                 }
@@ -145,7 +173,13 @@ public struct JoinStudioView: View {
             Button {
                 chain = []
                 selectedColumns = []
-                orderByCol = ""
+                aggregates = []
+                whereFilters = []
+                groupByColumns = []
+                havingConditions = []
+                orderByRules = []
+                resultLimit = 200
+                resultOffset = 0
                 joinResult = .empty
                 statusText = nil
                 errorText = nil
@@ -189,26 +223,25 @@ public struct JoinStudioView: View {
                     .foregroundStyle(DataXTheme.textSecondary)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
                 ForEach(VisualJoinKind.allCases) { kind in
                     let isSelected = activeKind == kind
                     Button {
                         activeKind = kind
-                        // Also apply to last step if user is tweaking a single join
                         if chain.count == 1 {
                             chain[0].kind = kind
                         }
                     } label: {
                         VStack(spacing: 6) {
                             VennIcon(kind: kind, isSelected: isSelected)
-                                .frame(width: 68, height: 38)
+                                .frame(width: 68, height: 36)
 
                             Text(kind.shortLabel)
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(isSelected ? DataXTheme.emerald : DataXTheme.textPrimary)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 9)
                         .background(isSelected ? DataXTheme.emeraldSoft : DataXTheme.bgElevated, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10)
@@ -241,7 +274,6 @@ public struct JoinStudioView: View {
                 .buttonStyle(ObsidianGhostButtonStyle(isActive: true))
             }
 
-            // Base Table Row
             HStack(spacing: 10) {
                 Text("FROM")
                     .font(.system(size: 11.5, weight: .bold, design: .monospaced))
@@ -258,13 +290,17 @@ public struct JoinStudioView: View {
                 .onChange(of: baseTableName) { _, _ in
                     chain = []
                     selectedColumns = []
+                    aggregates = []
+                    whereFilters = []
+                    groupByColumns = []
+                    havingConditions = []
+                    orderByRules = []
                     autoAddFirstFKJoinIfAvailable()
                 }
 
                 Spacer()
             }
 
-            // One-Click FK Auto-Suggestions
             let suggestions = fkSuggestions()
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -302,7 +338,6 @@ public struct JoinStudioView: View {
                 }
             }
 
-            // Active Join Chain Steps
             if chain.isEmpty {
                 Text("Yukarıdan ilişkili bir tablo seçin veya 'JOIN Adımı Ekle' butonuna tıklayın.")
                     .font(.system(size: 11.5))
@@ -398,11 +433,11 @@ public struct JoinStudioView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(DataXTheme.border, lineWidth: 1))
     }
 
-    // MARK: - 3. Columns & Order/Limit
-    private var columnsAndOptionsSection: some View {
+    // MARK: - 3. Columns & Aggregates (SUM, AVG, MIN, MAX, COUNT)
+    private var columnsAndAggregatesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("3. GÖSTERİLECEK SÜTUNLAR & SIRALAMA")
+                Text("3. SÜTUNLAR & AGREGASYONLAR (SUM · AVG · MIN · MAX · COUNT)")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(DataXTheme.emerald)
                 Text(selectedColumns.isEmpty ? "(Tümü *)" : "(\(selectedColumns.count) seçili)")
@@ -445,35 +480,56 @@ public struct JoinStudioView: View {
 
             Rectangle().fill(DataXTheme.border).frame(height: 1)
 
-            HStack(spacing: 16) {
-                HStack(spacing: 6) {
-                    Text("ORDER BY:")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(DataXTheme.amber)
-                    Picker("", selection: $orderByCol) {
-                        Text("Yok").tag("")
-                        ForEach(allColumns, id: \.self) { col in
-                            Text(col).tag(col)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 200)
+            // Quick Aggregate Pills + Dropdown Rows
+            HStack(spacing: 6) {
+                Text("Agregasyon Ekle:")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DataXTheme.textSecondary)
 
-                    Picker("", selection: $orderAsc) {
-                        Text("ASC").tag(true)
-                        Text("DESC").tag(false)
+                ForEach([AggregateFunction.countAll, .sum, .avg, .min, .max], id: \.self) { fn in
+                    Button("+ \(fn.rawValue)") {
+                        let col = fn.needsColumn ? defaultNumericColumn : ""
+                        let shortCol = col.split(separator: ".").last.map(String.init) ?? "deger"
+                        let alias = fn == .countAll ? "toplam_kayit" : "\(fn.rawValue.lowercased())_\(shortCol)"
+                        aggregates.append(AggregateExpression(function: fn, column: col, alias: alias))
                     }
-                    .labelsHidden()
-                    .frame(width: 82)
+                    .buttonStyle(ObsidianGhostButtonStyle())
                 }
+                Spacer()
+            }
 
-                HStack(spacing: 6) {
-                    Text("LIMIT:")
+            ForEach($aggregates) { $agg in
+                HStack(spacing: 8) {
+                    Picker("", selection: $agg.function) {
+                        ForEach(AggregateFunction.allCases) { fn in Text(fn.rawValue).tag(fn) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 145)
+
+                    if agg.function.needsColumn {
+                        Picker("", selection: $agg.column) {
+                            ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 195)
+                    }
+
+                    Text("AS")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(DataXTheme.amber)
-                    TextField("200", value: $resultLimit, format: .number)
+
+                    TextField("takma_ad", text: $agg.alias)
                         .textFieldStyle(.roundedBorder)
-                        .frame(width: 80)
+                        .frame(width: 165)
+
+                    Spacer()
+
+                    Button {
+                        aggregates.removeAll { $0.id == agg.id }
+                    } label: {
+                        Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -481,7 +537,269 @@ public struct JoinStudioView: View {
         .obsidianCard(cornerRadius: 12)
     }
 
-    // MARK: - 4. Live SQL Preview
+    // MARK: - 4. WHERE, GROUP BY, HAVING, ORDER BY Dropdowns + LIMIT/OFFSET
+    private var whereGroupHavingOrderSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("4. WHERE · GROUP BY · HAVING · ORDER BY")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(DataXTheme.emerald)
+
+            // WHERE
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("WHERE (Satır Filtresi)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DataXTheme.amber)
+                    Spacer()
+                    Button {
+                        whereFilters.append(CRUDFilter(column: allColumns.first ?? ""))
+                    } label: {
+                        Label("WHERE Ekle", systemImage: "plus")
+                    }
+                    .buttonStyle(ObsidianGhostButtonStyle(isActive: !whereFilters.isEmpty))
+                }
+
+                ForEach(Array(whereFilters.enumerated()), id: \.element.id) { idx, _ in
+                    HStack(spacing: 8) {
+                        if idx > 0 {
+                            Picker("", selection: $whereFilters[idx].combinator) {
+                                ForEach(LogicalCombinator.allCases) { c in Text(c.rawValue).tag(c) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 66)
+                        }
+
+                        Picker("", selection: $whereFilters[idx].column) {
+                            ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 185)
+
+                        Picker("", selection: $whereFilters[idx].op) {
+                            ForEach(FilterOperator.allCases) { op in Text(op.rawValue).tag(op) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 115)
+
+                        if whereFilters[idx].op.needsValue {
+                            TextField(
+                                whereFilters[idx].op.needsSecondValue ? "Başlangıç..." : "Değer...",
+                                text: $whereFilters[idx].value
+                            )
+                            .textFieldStyle(.roundedBorder)
+
+                            if whereFilters[idx].op.needsSecondValue {
+                                Text("AND").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(DataXTheme.amber)
+                                TextField("Bitiş...", text: $whereFilters[idx].secondValue)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        } else {
+                            Spacer()
+                        }
+
+                        Button {
+                            let id = whereFilters[idx].id
+                            whereFilters.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+
+            // GROUP BY (Dropdown + Chips)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("GROUP BY (Gruplama)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DataXTheme.amber)
+
+                    Spacer()
+
+                    Picker("", selection: $groupByPickerSelection) {
+                        Text("Sütun seçin...").tag("")
+                        ForEach(allColumns, id: \.self) { col in
+                            Text(col).tag(col)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 210)
+
+                    Button {
+                        let target = groupByPickerSelection.isEmpty ? (allColumns.first ?? "") : groupByPickerSelection
+                        if !target.isEmpty && !groupByColumns.contains(target) {
+                            groupByColumns.append(target)
+                        }
+                        groupByPickerSelection = ""
+                    } label: {
+                        Label("GROUP BY Ekle", systemImage: "plus")
+                    }
+                    .buttonStyle(ObsidianGhostButtonStyle(isActive: !groupByColumns.isEmpty))
+                }
+
+                if !groupByColumns.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(groupByColumns, id: \.self) { col in
+                                HStack(spacing: 5) {
+                                    Text(col)
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                    Button {
+                                        groupByColumns.removeAll { $0 == col }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .bold))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .foregroundStyle(DataXTheme.emeraldTextOnFill)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(DataXTheme.emerald, in: Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+
+            // HAVING (Dropdowns)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("HAVING (Grup Koşulu)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DataXTheme.amber)
+                    Spacer()
+                    Button {
+                        havingConditions.append(
+                            HavingCondition(function: .countAll, column: defaultNumericColumn, op: .greaterThan, value: "1")
+                        )
+                    } label: {
+                        Label("HAVING Ekle", systemImage: "plus")
+                    }
+                    .buttonStyle(ObsidianGhostButtonStyle(isActive: !havingConditions.isEmpty))
+                }
+
+                ForEach(Array(havingConditions.enumerated()), id: \.element.id) { idx, _ in
+                    HStack(spacing: 8) {
+                        if idx > 0 {
+                            Picker("", selection: $havingConditions[idx].combinator) {
+                                ForEach(LogicalCombinator.allCases) { c in Text(c.rawValue).tag(c) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 66)
+                        }
+
+                        Picker("", selection: $havingConditions[idx].function) {
+                            ForEach(AggregateFunction.allCases) { fn in Text(fn.rawValue).tag(fn) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 145)
+
+                        if havingConditions[idx].function.needsColumn {
+                            Picker("", selection: $havingConditions[idx].column) {
+                                ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 185)
+                        }
+
+                        Picker("", selection: $havingConditions[idx].op) {
+                            ForEach([FilterOperator.greaterThan, .greaterOrEqual, .lessThan, .lessOrEqual, .equals, .notEquals], id: \.self) { op in
+                                Text(op.rawValue).tag(op)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 72)
+
+                        TextField("Eşik değer (örn. 1000)", text: $havingConditions[idx].value)
+                            .textFieldStyle(.roundedBorder)
+
+                        Button {
+                            let id = havingConditions[idx].id
+                            havingConditions.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+
+            // ORDER BY (Multi-rule Dropdowns) + LIMIT / OFFSET
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("ORDER BY (Sıralama) & LIMIT / OFFSET")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DataXTheme.amber)
+                    Spacer()
+                    Button {
+                        orderByRules.append(OrderByRule(target: orderByOptions.first ?? "", ascending: false))
+                    } label: {
+                        Label("ORDER BY Ekle", systemImage: "arrow.up.arrow.down")
+                    }
+                    .buttonStyle(ObsidianGhostButtonStyle(isActive: !orderByRules.isEmpty))
+                }
+
+                let sortOpts = orderByOptions
+                ForEach($orderByRules) { $rule in
+                    HStack(spacing: 8) {
+                        Picker("", selection: $rule.target) {
+                            ForEach(sortOpts, id: \.self) { opt in Text(opt).tag(opt) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 220)
+
+                        Picker("", selection: $rule.ascending) {
+                            Text("Artan (ASC)").tag(true)
+                            Text("Azalan (DESC)").tag(false)
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+
+                        Spacer()
+
+                        Button {
+                            orderByRules.removeAll { $0.id == rule.id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                HStack(spacing: 18) {
+                    HStack(spacing: 6) {
+                        Text("LIMIT:")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(DataXTheme.amber)
+                        TextField("200", value: $resultLimit, format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 80)
+                    }
+                    HStack(spacing: 6) {
+                        Text("OFFSET:")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(DataXTheme.amber)
+                        TextField("0", value: $resultOffset, format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 80)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(14)
+        .obsidianCard(cornerRadius: 12)
+    }
+
+    // MARK: - 5. Live SQL Preview
     private var sqlPreviewSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -503,7 +821,7 @@ public struct JoinStudioView: View {
         }
     }
 
-    // MARK: - 5. Results Grid
+    // MARK: - 6. Results Grid
     private var resultsSection: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -583,7 +901,6 @@ public struct JoinStudioView: View {
         var results: [JoinChainStep] = []
 
         for tbl in participatingTables {
-            // Outgoing FKs
             for fk in tbl.foreignKeys where !alreadyIn.contains(fk.toTable) {
                 if !results.contains(where: { $0.rightTable == fk.toTable }) {
                     results.append(JoinChainStep(
@@ -595,7 +912,6 @@ public struct JoinStudioView: View {
                     ))
                 }
             }
-            // Incoming FKs
             for other in appState.tables where !alreadyIn.contains(other.name) {
                 for fk in other.foreignKeys where fk.toTable == tbl.name {
                     if !results.contains(where: { $0.rightTable == other.name }) {
@@ -631,7 +947,6 @@ public struct JoinStudioView: View {
         if !force && !baseTableName.isEmpty && appState.tables.contains(where: { $0.name == baseTableName }) {
             return
         }
-        // Prefer selected table, or a table with outgoing foreign keys so JOIN works immediately!
         if let sel = appState.selectedTableName, appState.tables.contains(where: { $0.name == sel }) {
             baseTableName = sel
         } else if let withFK = appState.tables.first(where: { !$0.foreignKeys.isEmpty }) {
@@ -641,6 +956,11 @@ public struct JoinStudioView: View {
         }
         chain = []
         selectedColumns = []
+        aggregates = []
+        whereFilters = []
+        groupByColumns = []
+        havingConditions = []
+        orderByRules = []
         autoAddFirstFKJoinIfAvailable()
     }
 
@@ -651,21 +971,49 @@ public struct JoinStudioView: View {
     }
 
     private func quoteRef(_ ref: String) -> String {
-        ref.split(separator: ".").map { SQLiteEngine.quoteIdent(String($0)) }.joined(separator: ".")
+        if ref.contains("(") { return ref }
+        return ref.split(separator: ".").map { SQLiteEngine.quoteIdent(String($0)) }.joined(separator: ".")
+    }
+
+    private func formatValue(_ raw: String, type: String) -> String {
+        let upper = type.uppercased()
+        if (upper.contains("INT") || upper.contains("REAL") || upper.contains("NUM") || upper.contains("FLOAT") || upper.contains("DOUBLE")),
+           Double(raw) != nil {
+            return raw
+        }
+        return "'\(raw.replacingOccurrences(of: "'", with: "''"))'"
     }
 
     private func generatedSQL() -> String {
         guard !baseTableName.isEmpty else { return "-- Ana tablo seçin" }
-        let colsClause: String
-        if selectedColumns.isEmpty {
-            colsClause = "*"
+        let typeMap = Dictionary(uniqueKeysWithValues: allColumnsWithTypes.map { ($0.key, $0.type) })
+
+        var selectItems: [String] = []
+        let hasAggs = !aggregates.isEmpty
+        let hasGroup = !groupByColumns.isEmpty
+
+        if hasAggs || hasGroup {
+            var colsToShow = groupByColumns
+            for col in allColumns where selectedColumns.contains(col) && !colsToShow.contains(col) {
+                colsToShow.append(col)
+            }
+            for col in colsToShow {
+                selectItems.append(quoteRef(col))
+            }
+            for agg in aggregates {
+                let expr = agg.function.sqlExpression(column: quoteRef(agg.column))
+                let alias = agg.alias.trimmingCharacters(in: .whitespacesAndNewlines)
+                selectItems.append(alias.isEmpty ? expr : "\(expr) AS \(SQLiteEngine.quoteIdent(alias))")
+            }
+        } else if selectedColumns.isEmpty {
+            selectItems = ["*"]
         } else {
-            let ordered = allColumns.filter { selectedColumns.contains($0) }
-            colsClause = ordered.map { quoteRef($0) }.joined(separator: ", ")
+            selectItems = allColumns.filter { selectedColumns.contains($0) }.map { quoteRef($0) }
         }
+        if selectItems.isEmpty { selectItems = ["*"] }
 
         var lines = [
-            "SELECT \(colsClause)",
+            "SELECT \(selectItems.joined(separator: ", "))",
             "FROM \(SQLiteEngine.quoteIdent(baseTableName))"
         ]
 
@@ -684,15 +1032,76 @@ public struct JoinStudioView: View {
             }
         }
 
+        // WHERE (anti-join conditions + user filters)
+        var whereParts: [String] = []
         if !antiWhereConditions.isEmpty {
-            lines.append("WHERE " + antiWhereConditions.joined(separator: " AND "))
+            whereParts.append(antiWhereConditions.joined(separator: " AND "))
+        }
+        let validFilters = whereFilters.filter { !$0.column.isEmpty && (!$0.op.needsValue || !$0.value.trimmingCharacters(in: .whitespaces).isEmpty) }
+        if !validFilters.isEmpty {
+            var userWhere = ""
+            for (idx, f) in validFilters.enumerated() {
+                let qc = quoteRef(f.column)
+                let colType = typeMap[f.column] ?? "TEXT"
+                let cond: String
+                switch f.op {
+                case .isNull, .isNotNull:
+                    cond = "\(qc) \(f.op.rawValue)"
+                case .contains:
+                    let esc = f.value.replacingOccurrences(of: "'", with: "''")
+                    cond = "CAST(\(qc) AS TEXT) LIKE '%\(esc)%'"
+                case .notContains:
+                    let esc = f.value.replacingOccurrences(of: "'", with: "''")
+                    cond = "CAST(\(qc) AS TEXT) NOT LIKE '%\(esc)%'"
+                case .inList, .notInList:
+                    let items = f.value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    cond = "\(qc) \(f.op.rawValue) (\(items.map { formatValue($0, type: colType) }.joined(separator: ", ")))"
+                case .between:
+                    let v1 = formatValue(f.value, type: colType)
+                    let v2 = formatValue(f.secondValue.isEmpty ? f.value : f.secondValue, type: colType)
+                    cond = "\(qc) BETWEEN \(v1) AND \(v2)"
+                default:
+                    cond = "\(qc) \(f.op.rawValue) \(formatValue(f.value, type: colType))"
+                }
+                if idx == 0 { userWhere = cond }
+                else { userWhere += " \(f.combinator.rawValue) \(cond)" }
+            }
+            whereParts.append(userWhere)
+        }
+        if !whereParts.isEmpty {
+            lines.append("WHERE " + whereParts.joined(separator: " AND "))
         }
 
-        if !orderByCol.isEmpty {
-            lines.append("ORDER BY \(quoteRef(orderByCol)) \(orderAsc ? "ASC" : "DESC")")
+        // GROUP BY
+        if !groupByColumns.isEmpty {
+            lines.append("GROUP BY " + groupByColumns.map { quoteRef($0) }.joined(separator: ", "))
         }
 
-        lines.append("LIMIT \(max(1, resultLimit));")
+        // HAVING
+        let validHavings = havingConditions.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        if !validHavings.isEmpty {
+            var havingExpr = ""
+            for (idx, h) in validHavings.enumerated() {
+                let lhs = h.function.sqlExpression(column: quoteRef(h.column))
+                let rhs = Double(h.value) != nil ? h.value : "'\(h.value.replacingOccurrences(of: "'", with: "''"))'"
+                let cond = "\(lhs) \(h.op.rawValue) \(rhs)"
+                if idx == 0 { havingExpr = cond }
+                else { havingExpr += " \(h.combinator.rawValue) \(cond)" }
+            }
+            lines.append("HAVING \(havingExpr)")
+        }
+
+        // ORDER BY
+        let validOrders = orderByRules.filter { !$0.target.isEmpty }
+        if !validOrders.isEmpty {
+            lines.append("ORDER BY " + validOrders.map { "\(quoteRef($0.target)) \($0.ascending ? "ASC" : "DESC")" }.joined(separator: ", "))
+        }
+
+        // LIMIT & OFFSET
+        var limitLine = "LIMIT \(max(1, resultLimit))"
+        if resultOffset > 0 { limitLine += " OFFSET \(resultOffset)" }
+        lines.append(limitLine + ";")
+
         return lines.joined(separator: "\n")
     }
 
@@ -730,7 +1139,6 @@ private struct VennIcon: View {
             let fillCol = (isSelected ? DataXTheme.emerald : DataXTheme.emerald.opacity(0.55))
             let mutedFill = DataXTheme.bgSurface
 
-            // Base circles
             context.fill(leftCircle, with: .color(mutedFill))
             context.fill(rightCircle, with: .color(mutedFill))
 
@@ -752,7 +1160,6 @@ private struct VennIcon: View {
                 context.fill(rightCircle, with: .color(mutedFill))
             }
 
-            // Crisp outlines
             let strokeColor = isSelected ? DataXTheme.emerald : DataXTheme.textMuted
             context.stroke(leftCircle, with: .color(strokeColor), lineWidth: 1.4)
             context.stroke(rightCircle, with: .color(strokeColor), lineWidth: 1.4)

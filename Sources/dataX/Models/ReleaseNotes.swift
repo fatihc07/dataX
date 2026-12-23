@@ -9,10 +9,21 @@ public struct ReleaseNoteEntry: Identifiable, Hashable {
 }
 
 public enum AppRelease {
-    public static let currentVersion = "1.3.0"
-    public static let buildNumber = "6"
+    public static let currentVersion = "1.4.0"
+    public static let buildNumber = "7"
 
     public static let history: [ReleaseNoteEntry] = [
+        ReleaseNoteEntry(
+            id: "1.4.0",
+            version: "1.4.0",
+            date: "2026-12-24",
+            title: "JOIN Stüdyosu: GROUP BY, HAVING, WHERE, Agregasyon & Çoklu ORDER BY",
+            highlights: [
+                "JOIN Stüdyosuna birleştirilen tüm tabloların sütunlarıyla çalışan dropdown destekli GROUP BY, HAVING (COUNT(*), SUM, AVG, MIN, MAX), WHERE (AND/OR/IN/BETWEEN/LIKE) ve çoklu ORDER BY eklendi.",
+                "JOIN ekranında tek tıkla + COUNT(*), + SUM, + AVG, + MIN, + MAX agregasyonları ekleyip özel AS takma adıyla sıralayabilirsiniz.",
+                "LIMIT ve OFFSET sayfalama alanları eklendi."
+            ]
+        ),
         ReleaseNoteEntry(
             id: "1.3.0",
             version: "1.3.0",

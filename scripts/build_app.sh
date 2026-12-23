@@ -42,9 +42,9 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.3.0</string>
+    <string>1.4.0</string>
     <key>CFBundleVersion</key>
-    <string>6</string>
+    <string>7</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -56,4 +56,4 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 EOF
 
 touch "$APP_DIR"
-echo "✅ Paketlendi (v1.3.0): $APP_DIR"
+echo "✅ Paketlendi (v1.4.0): $APP_DIR"

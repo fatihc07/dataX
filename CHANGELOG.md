@@ -2,6 +2,13 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) standardını takip eder.
 
+## [v1.4.0] — 2026-12-24
+### JOIN Stüdyosu: GROUP BY, HAVING, WHERE, Agregasyon & Çoklu ORDER BY
+- **GROUP BY Dropdown**: Birleştirilen tüm tabloların sütunlarını dropdown üzerinden seçip çoklu gruplama yapabilirsiniz.
+- **HAVING Koşulları**: `COUNT(*)`, `SUM`, `AVG`, `MIN`, `MAX`, `COUNT(DISTINCT)` üzerinde `AND`/`OR` destekli grup filtreleri eklendi.
+- **WHERE & Agregasyonlar**: JOIN ekranında satır filtreleri (`=`, `!=`, `LIKE`, `IN`, `BETWEEN`, `IS NULL`) ve tek tıkla agregasyon (`AS takma_ad`) desteği eklendi.
+- **Çoklu ORDER BY + LIMIT/OFFSET**: Hem tablo sütunlarına hem agregasyon takma adlarına göre çoklu `ASC`/`DESC` sıralama eklendi.
+
 ## [v1.3.0] — 2026-12-23
 ### Akıllı SQL IntelliSense, Silik Öneri (Ghost Text) & Tab Rehberi
 - **Silik Hayalet Öneri (Ghost Text) + `Tab` Tamamlama**: SQL Editöründe yazarken imleç hizasında silik zümrüt tamamlama görünür; `Tab` ile anında kabul edebilir, `↑`/`↓` ile öneriler arasında gezebilir, `Esc` ile kapatabilirsiniz.
