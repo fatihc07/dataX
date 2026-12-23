@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) standardını takip eder.
 
+## [v1.4.1] — 2026-12-24
+### JOIN Zincirinde Doğrudan 'Koşul Ekle' Dropdown Menüsü
+- JOIN zinciri kartının üst sağ köşesine **`Koşul Ekle (WHERE · GROUP · HAVING · ORDER)`** dropdown menüsü eklendi.
+- Eklenen `WHERE`, `GROUP BY`, `HAVING` ve `ORDER BY` satırları aşağı kaydırma gerekmeden doğrudan JOIN satırlarının hemen altında açılır.
+
 ## [v1.4.0] — 2026-12-24
 ### JOIN Stüdyosu: GROUP BY, HAVING, WHERE, Agregasyon & Çoklu ORDER BY
 - **GROUP BY Dropdown**: Birleştirilen tüm tabloların sütunlarını dropdown üzerinden seçip çoklu gruplama yapabilirsiniz.

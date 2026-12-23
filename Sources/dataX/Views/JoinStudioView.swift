@@ -134,7 +134,6 @@ public struct JoinStudioView: View {
                             vennSelectorSection
                             joinChainSection
                             columnsAndAggregatesSection
-                            whereGroupHavingOrderSection
                             sqlPreviewSection
                         }
                         .padding(16)
@@ -256,15 +255,82 @@ public struct JoinStudioView: View {
         .obsidianCard(cornerRadius: 12)
     }
 
-    // MARK: - 2. Base Table & Multi-Table Join Chain
+    // MARK: - 2. Base Table & Multi-Table Join Chain + Inline Clauses Dropdown
     private var joinChainSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Text("2. ANA TABLO & JOIN ZİNCİRİ")
+            HStack(spacing: 10) {
+                Text("2. ANA TABLO, JOIN ZİNCİRİ & KOŞULLAR")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(DataXTheme.emerald)
 
                 Spacer()
+
+                // Dedicated Dropdown for WHERE / GROUP BY / HAVING / ORDER BY / Aggregates right next to JOIN!
+                Menu {
+                    Button {
+                        whereFilters.append(CRUDFilter(column: allColumns.first ?? ""))
+                    } label: {
+                        Label("WHERE Koşulu Ekle", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+
+                    Button {
+                        if let col = allColumns.first(where: { !groupByColumns.contains($0) }) ?? allColumns.first {
+                            if !groupByColumns.contains(col) { groupByColumns.append(col) }
+                        }
+                    } label: {
+                        Label("GROUP BY Ekle", systemImage: "square.stack.3d.up")
+                    }
+
+                    Button {
+                        havingConditions.append(
+                            HavingCondition(function: .countAll, column: defaultNumericColumn, op: .greaterThan, value: "1")
+                        )
+                    } label: {
+                        Label("HAVING Koşulu Ekle", systemImage: "slider.horizontal.below.rectangle")
+                    }
+
+                    Button {
+                        orderByRules.append(OrderByRule(target: orderByOptions.first ?? "", ascending: false))
+                    } label: {
+                        Label("ORDER BY Ekle", systemImage: "arrow.up.arrow.down")
+                    }
+
+                    Divider()
+
+                    Button {
+                        aggregates.append(AggregateExpression(function: .countAll, column: "", alias: "toplam_kayit"))
+                    } label: {
+                        Label("COUNT(*) Ekle", systemImage: "number")
+                    }
+                    Button {
+                        let col = defaultNumericColumn
+                        let shortCol = col.split(separator: ".").last.map(String.init) ?? "deger"
+                        aggregates.append(AggregateExpression(function: .sum, column: col, alias: "sum_\(shortCol)"))
+                    } label: {
+                        Label("SUM(...) Ekle", systemImage: "sum")
+                    }
+                    Button {
+                        let col = defaultNumericColumn
+                        let shortCol = col.split(separator: ".").last.map(String.init) ?? "deger"
+                        aggregates.append(AggregateExpression(function: .avg, column: col, alias: "avg_\(shortCol)"))
+                    } label: {
+                        Label("AVG(...) Ekle", systemImage: "chart.bar")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus.circle.fill")
+                        Text("Koşul Ekle (WHERE · GROUP · HAVING · ORDER)")
+                        Image(systemName: "chevron.down").font(.system(size: 9))
+                    }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(DataXTheme.emerald)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                    .background(DataXTheme.emeraldSoft, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(DataXTheme.emerald.opacity(0.4), lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
 
                 Button {
                     addManualJoinStep()
@@ -350,9 +416,201 @@ public struct JoinStudioView: View {
                     }
                 }
             }
+
+            // Inline WHERE, GROUP BY, HAVING, ORDER BY right under the JOIN chain!
+            inlineClausesInsideJoinCard
         }
         .padding(14)
         .obsidianCard(cornerRadius: 12)
+    }
+
+    @ViewBuilder
+    private var inlineClausesInsideJoinCard: some View {
+        // Active WHERE rows
+        if !whereFilters.isEmpty {
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("WHERE")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(DataXTheme.amber)
+                ForEach(Array(whereFilters.enumerated()), id: \.element.id) { idx, _ in
+                    HStack(spacing: 8) {
+                        if idx > 0 {
+                            Picker("", selection: $whereFilters[idx].combinator) {
+                                ForEach(LogicalCombinator.allCases) { c in Text(c.rawValue).tag(c) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 66)
+                        }
+                        Picker("", selection: $whereFilters[idx].column) {
+                            ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 185)
+
+                        Picker("", selection: $whereFilters[idx].op) {
+                            ForEach(FilterOperator.allCases) { op in Text(op.rawValue).tag(op) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 115)
+
+                        if whereFilters[idx].op.needsValue {
+                            TextField(whereFilters[idx].op.needsSecondValue ? "Başlangıç..." : "Değer...", text: $whereFilters[idx].value)
+                                .textFieldStyle(.roundedBorder)
+                            if whereFilters[idx].op.needsSecondValue {
+                                Text("AND").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(DataXTheme.amber)
+                                TextField("Bitiş...", text: $whereFilters[idx].secondValue)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        } else {
+                            Spacer()
+                        }
+
+                        Button {
+                            let id = whereFilters[idx].id
+                            whereFilters.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        // Active GROUP BY row (with dropdown to add more)
+        if !groupByColumns.isEmpty {
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("GROUP BY")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(DataXTheme.amber)
+
+                    Picker("", selection: $groupByPickerSelection) {
+                        Text("+ Sütun ekle...").tag("")
+                        ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 190)
+                    .onChange(of: groupByPickerSelection) { _, newCol in
+                        if !newCol.isEmpty && !groupByColumns.contains(newCol) {
+                            groupByColumns.append(newCol)
+                        }
+                        groupByPickerSelection = ""
+                    }
+
+                    Spacer()
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(groupByColumns, id: \.self) { col in
+                            HStack(spacing: 5) {
+                                Text(col).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                Button { groupByColumns.removeAll { $0 == col } } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .foregroundStyle(DataXTheme.emeraldTextOnFill)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(DataXTheme.emerald, in: Capsule())
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active HAVING rows
+        if !havingConditions.isEmpty {
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("HAVING")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(DataXTheme.amber)
+                ForEach(Array(havingConditions.enumerated()), id: \.element.id) { idx, _ in
+                    HStack(spacing: 8) {
+                        if idx > 0 {
+                            Picker("", selection: $havingConditions[idx].combinator) {
+                                ForEach(LogicalCombinator.allCases) { c in Text(c.rawValue).tag(c) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 66)
+                        }
+                        Picker("", selection: $havingConditions[idx].function) {
+                            ForEach(AggregateFunction.allCases) { fn in Text(fn.rawValue).tag(fn) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 145)
+
+                        if havingConditions[idx].function.needsColumn {
+                            Picker("", selection: $havingConditions[idx].column) {
+                                ForEach(allColumns, id: \.self) { col in Text(col).tag(col) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 185)
+                        }
+
+                        Picker("", selection: $havingConditions[idx].op) {
+                            ForEach([FilterOperator.greaterThan, .greaterOrEqual, .lessThan, .lessOrEqual, .equals, .notEquals], id: \.self) { op in
+                                Text(op.rawValue).tag(op)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 72)
+
+                        TextField("Eşik değer (örn. 1000)", text: $havingConditions[idx].value)
+                            .textFieldStyle(.roundedBorder)
+
+                        Button {
+                            let id = havingConditions[idx].id
+                            havingConditions.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        // Active ORDER BY rows
+        if !orderByRules.isEmpty {
+            Rectangle().fill(DataXTheme.border).frame(height: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ORDER BY")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(DataXTheme.amber)
+                let sortOpts = orderByOptions
+                ForEach($orderByRules) { $rule in
+                    HStack(spacing: 8) {
+                        Picker("", selection: $rule.target) {
+                            ForEach(sortOpts, id: \.self) { opt in Text(opt).tag(opt) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 220)
+
+                        Picker("", selection: $rule.ascending) {
+                            Text("Artan (ASC)").tag(true)
+                            Text("Azalan (DESC)").tag(false)
+                        }
+                        .labelsHidden()
+                        .frame(width: 130)
+
+                        Spacer()
+
+                        Button {
+                            orderByRules.removeAll { $0.id == rule.id }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(DataXTheme.danger)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder

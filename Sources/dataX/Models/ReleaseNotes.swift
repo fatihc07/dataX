@@ -9,10 +9,20 @@ public struct ReleaseNoteEntry: Identifiable, Hashable {
 }
 
 public enum AppRelease {
-    public static let currentVersion = "1.4.0"
-    public static let buildNumber = "7"
+    public static let currentVersion = "1.4.1"
+    public static let buildNumber = "8"
 
     public static let history: [ReleaseNoteEntry] = [
+        ReleaseNoteEntry(
+            id: "1.4.1",
+            version: "1.4.1",
+            date: "2026-12-24",
+            title: "JOIN Zincirinde Doğrudan 'Koşul Ekle' Dropdown Menüsü",
+            highlights: [
+                "JOIN zinciri başlığının hemen yanına 'Koşul Ekle (WHERE · GROUP · HAVING · ORDER)' dropdown menüsü eklendi.",
+                "Eklenen WHERE, GROUP BY, HAVING ve ORDER BY satırları kaydırma gerektirmeden doğrudan JOIN adımlarının hemen altında görünür."
+            ]
+        ),
         ReleaseNoteEntry(
             id: "1.4.0",
             version: "1.4.0",
