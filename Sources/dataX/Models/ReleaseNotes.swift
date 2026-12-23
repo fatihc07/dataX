@@ -9,10 +9,21 @@ public struct ReleaseNoteEntry: Identifiable, Hashable {
 }
 
 public enum AppRelease {
-    public static let currentVersion = "1.2.0"
-    public static let buildNumber = "5"
+    public static let currentVersion = "1.3.0"
+    public static let buildNumber = "6"
 
     public static let history: [ReleaseNoteEntry] = [
+        ReleaseNoteEntry(
+            id: "1.3.0",
+            version: "1.3.0",
+            date: "2026-12-23",
+            title: "Akıllı SQL IntelliSense, Silik Öneri (Ghost Text) & Tab Rehberi",
+            highlights: [
+                "SQL Editörüne imleç hizasında silik hayalet tamamlama (Ghost Text) ve Tab ile adım adım rehberli yazım motoru eklendi.",
+                "UPDATE akışı: 'u' yazınca silikçe 'UPDATE' önerir → Tab ile tamamlayınca anında gerçek tablo adlarını listeler → Tab seçilince otomatik '\\nSET ' ekleyip o tablonun sütunlarını ve '= ' operatörünü getirir → değer tipini hatırlatıp ardından 'WHERE' ve Primary Key sütununu önerir.",
+                "SELECT, INSERT INTO (sütun + VALUES otomatik doldurma), DELETE FROM (otomatik WHERE), JOIN (FK ilişkisi varsa ON koşulunu otomatik tamamlama), GROUP BY, HAVING ve ORDER BY için tam şema duyarlı öneriler ve ↑/↓ + Tab klavye kontrolü eklendi."
+            ]
+        ),
         ReleaseNoteEntry(
             id: "1.2.0",
             version: "1.2.0",

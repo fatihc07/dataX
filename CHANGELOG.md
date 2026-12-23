@@ -2,6 +2,16 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) standardını takip eder.
 
+## [v1.3.0] — 2026-12-23
+### Akıllı SQL IntelliSense, Silik Öneri (Ghost Text) & Tab Rehberi
+- **Silik Hayalet Öneri (Ghost Text) + `Tab` Tamamlama**: SQL Editöründe yazarken imleç hizasında silik zümrüt tamamlama görünür; `Tab` ile anında kabul edebilir, `↑`/`↓` ile öneriler arasında gezebilir, `Esc` ile kapatabilirsiniz.
+- **Adım Adım Kural Rehberi (`UPDATE`, `SELECT`, `INSERT`, `DELETE`, `JOIN`)**:
+  - `u` → `UPDATE` → gerçek tablo listesi → `Tab` ile otomatik `\nSET ` → tablonun sütunları + `= ` → değer tipi ipucu → `WHERE` + Primary Key sütunu.
+  - `i` → `INSERT INTO` → tablo seçilince sütun listesi ve `VALUES (` otomatik yazılır.
+  - `d` → `DELETE FROM` → tablo seçilince otomatik `\nWHERE ` ve PK önerilir.
+  - `JOIN` → Foreign Key ilişkili tablolar en üstte önerilir ve `ON` koşulu otomatik tamamlanır.
+- **Canlı Kural Çubuğu**: Editör altında aktif SQL kuralı ve sıradaki adımın açıklaması canlı olarak gösterilir.
+
 ## [v1.2.0] — 2026-12-19
 ### Ayrı JOIN Stüdyosu Sekmesi (Venn Diyagramlı)
 - **Ayrı `JOIN` Sekmesi (`⌘ + 3`)**: `INNER JOIN`, `LEFT JOIN`, `RIGHT JOIN`, `FULL OUTER JOIN`, `LEFT ANTI JOIN` ve `CROSS JOIN` türlerini görsel Venn diyagramlarıyla seçebilirsiniz.
